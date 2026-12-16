@@ -6,8 +6,8 @@
 #                            layout on stdout (empty when there are none)
 #   make changelog-sweep     git rm the fragments after a release
 #   make changelog-check     Fail if any fragment is malformed or a stub
-#   make changelog-deps      Draft the dependency fragment from the bot's
-#                            commits since the last release tag
+#   make changelog-deps      Write the dependency fragment (a table) from
+#                            the bump commits since the last release tag
 #   make changelog-deps-check  Report how many of those have landed, and
 #                            warn when no fragment mentions any
 #
@@ -51,6 +51,10 @@
 #     [BugFixes]
 #     - Fixed the frobnicator crashing on empty input.
 
+# Path of this .mk's directory, captured at include time (MAKEFILE_LIST
+# grows with every later include).
+$(_HIDE)CHANGELOG_SH := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
+
 CHANGELOG_DIR      ?= changelog.d
 CHANGELOG_SLUG     ?=
 CHANGELOG_SECTIONS ?= Breaking Changes|Features|BugFixes|Chores|Security Updates
@@ -71,61 +75,12 @@ CHANGELOG_DEPS_SECTION ?= Chores
 $(_HIDE)CHANGELOG_FIND = find "$(CHANGELOG_DIR)" -maxdepth 1 -name '[0-9]*.md' 2>/dev/null | LC_ALL=C sort
 
 changelog-new:
-	@set -e; \
-	dir="$(CHANGELOG_DIR)"; \
-	slug="$(CHANGELOG_SLUG)"; \
-	[ -n "$$slug" ] || slug=$$(git branch --show-current 2>/dev/null || true); \
-	slug=$$(printf '%s' "$$slug" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-*//; s/-*$$//'); \
-	if [ -z "$$slug" ]; then \
-		echo "ERROR: empty slug (detached HEAD?) - pass one: make changelog-new CHANGELOG_SLUG=<slug>" >&2; \
-		exit 1; \
-	fi; \
-	mkdir -p "$$dir"; \
-	max=0; \
-	for f in $$($($(_HIDE)CHANGELOG_FIND)); do \
-		n=$$(basename "$$f"); n=$$(( 10#$${n%%-*} )); \
-		[ "$$n" -gt "$$max" ] && max=$$n || true; \
-	done; \
-	file=$$(printf '%s/%04d-%s.md' "$$dir" $$((max + 1)) "$$slug"); \
-	if [ -e "$$file" ]; then echo "ERROR: $$file already exists" >&2; exit 1; fi; \
-	printf '[Features]\n- \n' > "$$file"; \
-	echo "$$file"
+	@sh '$($(_HIDE)CHANGELOG_SH)/changelog-new.sh' -d '$(CHANGELOG_DIR)' \
+		$(if $(CHANGELOG_SLUG),-s '$(CHANGELOG_SLUG)')
 
-# Merges every fragment into one document, section by section, in
-# CHANGELOG_SECTIONS order. An unknown section name or content sitting
-# above the first [Section] header is a hard error: a malformed fragment
-# must not silently vanish from a release's notes.
 changelog-assemble:
-	@set -e; \
-	files=$$($($(_HIDE)CHANGELOG_FIND)); \
-	[ -n "$$files" ] || exit 0; \
-	awk -v order='$(CHANGELOG_SECTIONS)' ' \
-	BEGIN { norder = split(order, sections, "|"); for (i = 1; i <= norder; i++) valid[sections[i]] = 1 } \
-	FNR == 1 { section = ""; delete pending } \
-	/^\[[^]]+\][[:space:]]*$$/ { \
-		s = $$0; sub(/^\[/, "", s); sub(/\][[:space:]]*$$/, "", s); \
-		if (!(s in valid)) { printf "ERROR: %s: unknown section [%s]\n", FILENAME, s > "/dev/stderr"; err = 1; exit 1 } \
-		section = s; delete pending; next \
-	} \
-	{ \
-		if (section == "") { \
-			if ($$0 ~ /^[[:space:]]*$$/) next; \
-			printf "ERROR: %s: content before any [Section] header\n", FILENAME > "/dev/stderr"; err = 1; exit 1 \
-		} \
-		if ($$0 ~ /^[[:space:]]*$$/) { pending[section] = pending[section] "\n"; next } \
-		buf[section] = buf[section] pending[section] $$0 "\n"; delete pending[section] \
-	} \
-	END { \
-		if (err) exit 1; \
-		for (i = 1; i <= norder; i++) { \
-			s = sections[i]; b = buf[s]; \
-			sub(/^\n+/, "", b); sub(/\n+$$/, "\n", b); \
-			if (b !~ /[^[:space:]]/) continue; \
-			if (out) printf "\n"; \
-			printf "[%s]\n%s", s, b; out = 1 \
-		} \
-	} \
-	' $$files
+	@sh '$($(_HIDE)CHANGELOG_SH)/changelog-assemble.sh' -d '$(CHANGELOG_DIR)' \
+		-S '$(CHANGELOG_SECTIONS)'
 
 # Guard for CI: catches the stub fragment `make changelog-new` writes,
 # which is easy to add and forget to fill in.
@@ -154,29 +109,23 @@ changelog-check:
 # Both see only what has LANDED on this branch. A bump sitting in an open
 # PR is not counted.
 
-# Resolves $$range and $$subjects: the window, and the deduped bump subjects
-# in it with the prefix stripped, oldest first.
-$(_HIDE)CHANGELOG_DEPS_SCAN = \
-	since='$(CHANGELOG_DEPS_SINCE)'; \
-	[ -n "$$since" ] || since=$$(git describe --tags --match 'v[0-9]*' --match 'v-[0-9]*' --abbrev=0 2>/dev/null || true); \
-	range=$${since:+$$since..}HEAD; \
-	subjects=$$(git log --reverse --no-merges --format='%s' --grep='$(CHANGELOG_DEPS_GREP)' "$$range" -- 2>/dev/null \
-		| sed -E 's/^[^:]*: *(bump )?//I' \
-		| awk 'NF && !seen[$$0]++')
+# The table: one row per dependency version, see changelog-deps.sh.
+$(_HIDE)CHANGELOG_DEPS_TABLE = \
+	table=$$(sh '$($(_HIDE)CHANGELOG_SH)/changelog-deps.sh' -g '$(CHANGELOG_DEPS_GREP)' \
+		$(if $(CHANGELOG_DEPS_SINCE),-s '$(CHANGELOG_DEPS_SINCE)')); \
+	rows=$$(test -n "$$table" && echo "$$table" | tail -n +3 | wc -l | tr -d ' ' || echo 0)
 
-# Writes a DRAFT, one bump per clause — rewrite it into prose before the
-# release. Filed under Chores because that is where dependency work belongs;
-# a security bump usually wants moving to [Security Updates] by hand.
+# Writes the dependency fragment: a list item, then the table. Filed under
+# Chores because that is where dependency work belongs; a security bump
+# usually wants its own line in [Security Updates] as well.
 changelog-deps:
 	@set -e; \
-	$($(_HIDE)CHANGELOG_DEPS_SCAN); \
-	if [ -z "$$subjects" ]; then echo "$(CHANGELOG_DIR): no dependency bumps in $$range"; exit 0; fi; \
+	$($(_HIDE)CHANGELOG_DEPS_TABLE); \
+	if [ "$$rows" -eq 0 ]; then echo "$(CHANGELOG_DIR): no dependency bumps since the last release"; exit 0; fi; \
 	file=$$($(MAKE) --no-print-directory changelog-new CHANGELOG_SLUG='$(CHANGELOG_DEPS_SLUG)'); \
-	{ echo '[$(CHANGELOG_DEPS_SECTION)]'; \
-	  printf -- '- Dependency updates: %s.\n' "$$(echo "$$subjects" | paste -sd ';' - | sed 's/;/; /g')"; \
-	} > "$$file"; \
+	{ echo '[$(CHANGELOG_DEPS_SECTION)]'; echo '- Dependency updates:'; echo; echo "$$table"; } > "$$file"; \
 	echo "$$file"; \
-	echo "Drafted from $$(echo "$$subjects" | wc -l | tr -d ' ') bump(s) in $$range - edit into prose before release." >&2
+	echo "Wrote $$rows dependency update(s)." >&2
 
 # Prints the count unconditionally, so this doubles as an any-time status
 # command: "has enough dependency work piled up to be worth a build?" needs
@@ -187,18 +136,15 @@ changelog-deps:
 # changes, reverts and the bumps themselves; a gate with that false-positive
 # rate gets routed around rather than obeyed.
 #
-# "Covered" is a loose text match, not an exact one against the subjects:
-# changelog-deps writes a draft meant to be rewritten, and prose that no
-# longer quotes the raw subjects would otherwise warn on every well-curated
-# release. The cost is that a dependency fragment left over from an
+# "Covered" is a loose text match, not an exact one against the subjects,
+# so a fragment written by hand in prose counts too. The cost is that a dependency fragment left over from an
 # already-published window silences the report for the current one —
 # changelog-sweep after each release is what prevents that.
 changelog-deps-check:
 	@set -e; \
-	$($(_HIDE)CHANGELOG_DEPS_SCAN); \
-	n=$$(test -n "$$subjects" && echo "$$subjects" | wc -l | tr -d ' ' || echo 0); \
-	echo "$(CHANGELOG_DIR): $$n dependency bump(s) in $$range"; \
-	[ "$$n" -gt 0 ] || exit 0; \
+	$($(_HIDE)CHANGELOG_DEPS_TABLE); \
+	echo "$(CHANGELOG_DIR): $$rows dependency update(s) since the last release"; \
+	[ "$$rows" -gt 0 ] || exit 0; \
 	files=$$($($(_HIDE)CHANGELOG_FIND)); \
 	if [ -n "$$files" ] && echo "$$files" | xargs grep -qiE 'depend|bump' 2>/dev/null; then exit 0; fi; \
 	echo "WARNING: none of them are mentioned in any fragment, so they will not" >&2; \

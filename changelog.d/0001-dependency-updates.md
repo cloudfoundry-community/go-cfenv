@@ -10,6 +10,7 @@
 
 | Artifact | Old version | New version | Notes |
 |----------|-------------|-------------|-------|
+| github.com/go-viper/mapstructure/v2 | v2.5.0 | v2.6.0 | decodes `VCAP_SERVICES`; fixes several panics on unusual input |
 | github.com/onsi/gomega | v1.44.0 | v1.47.0 | tests only (#71, #74) |
 | golang.org/x/net | v0.63.0 | v0.65.0 | indirect, tests only (#74) |
 | golang.org/x/text | v0.44.0 | v0.45.0 | indirect, tests only (#74) |

@@ -1,16 +1,16 @@
 module github.com/cloudfoundry-community/go-cfenv
 
-go 1.26.0
+go 1.26.7
 
 require (
 	github.com/go-viper/mapstructure/v2 v2.5.0
-	github.com/onsi/gomega v1.45.0
+	github.com/onsi/gomega v1.47.0
 	github.com/sclevine/spec v1.4.0
 )
 
 require (
 	github.com/google/go-cmp v0.7.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )

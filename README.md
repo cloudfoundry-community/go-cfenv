@@ -14,7 +14,7 @@
 
 ### Requirements
 
-Go 1.26 or later.
+Go 1.26.7 or later.
 
 ### Usage
 

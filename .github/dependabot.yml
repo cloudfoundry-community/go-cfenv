@@ -27,7 +27,7 @@ updates:
   #
   # codeql-action is the exception: init, analyze and upload-sarif are
   # separate dependencies to the bot but must stay on one version, so they
-  # are grouped. A group subject has no versions: fill in that row by hand.
+  # are grouped. Their versions are read from the commit body.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

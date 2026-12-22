@@ -20,7 +20,8 @@
 #                       bump (POSIX basic regex). Default: ^chore(deps
 #   CHANGELOG_DEPS_SINCE   Start of the release window. Default: the
 #                       nearest 'vX.Y.Z' or 'v-X.Y.Z' tag, i.e. the last
-#                       release. Both forms are matched: a repo whose
+#                       final release; prereleases (vX.Y.Z-dev.1) are
+#                       skipped. Both forms are matched: a repo whose
 #                       major version has outrun its Go module path tags
 #                       releases 'v-X.Y.Z', because Go refuses to resolve
 #                       a 'vN.Y.Z' tag for N>=2 without a matching '/vN'
@@ -118,10 +119,20 @@ $(_HIDE)CHANGELOG_DEPS_TABLE = \
 # Writes the dependency fragment: a list item, then the table. Filed under
 # Chores because that is where dependency work belongs; a security bump
 # usually wants its own line in [Security Updates] as well.
+#
+# An existing fragment may hold hand edits, and a second one would repeat the
+# table in the notes, so then it only prints the current table and fails.
 changelog-deps:
 	@set -e; \
 	$($(_HIDE)CHANGELOG_DEPS_TABLE); \
 	if [ "$$rows" -eq 0 ]; then echo "$(CHANGELOG_DIR): no dependency bumps since the last release"; exit 0; fi; \
+	old=$$($($(_HIDE)CHANGELOG_FIND) | grep -- '-$(CHANGELOG_DEPS_SLUG)\.md$$' || true); \
+	if [ -n "$$old" ]; then \
+		{ echo "ERROR: dependency fragment already exists: $$old"; \
+		  echo "Update it from this table, or delete it and run again."; \
+		  echo; echo "$$table"; } >&2; \
+		exit 1; \
+	fi; \
 	file=$$($(MAKE) --no-print-directory changelog-new CHANGELOG_SLUG='$(CHANGELOG_DEPS_SLUG)'); \
 	{ echo '[$(CHANGELOG_DEPS_SECTION)]'; echo '- Dependency updates:'; echo; echo "$$table"; } > "$$file"; \
 	echo "$$file"; \

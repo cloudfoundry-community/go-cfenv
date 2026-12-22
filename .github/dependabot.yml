@@ -22,8 +22,12 @@ updates:
 
   # Workflow actions do not update themselves. They are pinned to commit
   # SHAs, which makes every upstream release an update rather than only
-  # major bumps — grouped so they arrive as one weekly PR instead of one
-  # PR per action.
+  # major bumps. Each action gets its own PR, so its versions are in the
+  # commit subject, where `make changelog-deps` reads them.
+  #
+  # codeql-action is the exception: init, analyze and upload-sarif are
+  # separate dependencies to the bot but must stay on one version, so they
+  # are grouped. A group subject has no versions: fill in that row by hand.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
@@ -32,5 +36,5 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     groups:
-      actions:
-        patterns: ["*"]
+      codeql-action:
+        patterns: ["github/codeql-action/*"]

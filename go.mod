@@ -3,7 +3,7 @@ module github.com/cloudfoundry-community/go-cfenv
 go 1.26.7
 
 require (
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/onsi/gomega v1.47.0
 	github.com/sclevine/spec v1.4.0
 )
